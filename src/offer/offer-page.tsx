@@ -33,7 +33,9 @@ export function OfferPage() {
         ? "slow"
         : state.scenario === "pdf-error"
           ? "error"
-          : null;
+          : state.scenario === "pdf-failed"
+            ? "failed"
+            : null;
   const loading = loadingMode !== null;
 
   let content: React.ReactNode;
@@ -43,7 +45,7 @@ export function OfferPage() {
         key={state.run}
         mode={loadingMode}
         onDone={actions.pdfLoaded}
-        onRetry={() => actions.setScenario("pdf-loading")}
+        onRetry={() => actions.setScenario("pdf-failed")}
       />
     );
   } else if (state.view === "parking") {
@@ -82,7 +84,7 @@ export function OfferPage() {
         >
           <Sidebar state={state} />
           <main
-            className={`offer-content grid gap-spacing-exxxs rounded-radius-lg bg-base-surface-primary-block-normal ${loading || state.view === "accepted" ? "offer-content--centered" : state.view === "parking" ? "offer-content--parking" : ""}`}
+            className={`offer-content relative grid gap-spacing-exxxs rounded-radius-lg bg-base-surface-primary-block-normal ${loading || state.view === "accepted" ? "offer-content--centered" : state.view === "parking" ? "offer-content--parking" : ""}`}
           >
             {content}
           </main>

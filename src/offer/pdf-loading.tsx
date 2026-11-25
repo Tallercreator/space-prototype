@@ -1,7 +1,8 @@
 import * as React from "react";
 
+import { Alert, AlertDescription, AlertTitle } from "@otp/space-ui-kit/alert";
 import { Button } from "@otp/space-ui-kit/button";
-import { Link } from "@otp/space-ui-kit/link";
+import { FlashLine24Icon } from "@otp/space-ui-kit/icons/flash-line-24";
 import { Typography } from "@otp/space-ui-kit/typography";
 
 import { recruiter } from "./data";
@@ -21,36 +22,40 @@ const PHRASES = [
   "Почти готово — всё будет ОТП",
 ];
 
-/** Сколько держится одна фраза, экран ожидания и финальное «Готово». В проде длительность задаёт реальная загрузка. */
+/** Сколько держится одна фраза и финальное «Готово». В проде длительность задаёт реальная загрузка. */
 const PHRASE_MS = 1600;
-const SLOW_MS = 8000;
 const DONE_MS = 1100;
-/** Демо долгой загрузки и ошибки начинается с последних фраз, чтобы не ждать весь цикл. */
+/** Демо долгой загрузки и ошибок начинается с последних фраз, чтобы не ждать весь цикл. */
 const TAIL_START = PHRASES.length - 3;
+/** Долгая загрузка: ещё столько фраз идёт по кругу с подсказкой про сеть, потом документ открывается. */
+const SLOW_STEPS = 6;
 
 /**
- * normal — фразы и сразу документ;
- * slow — после фраз документа всё ещё нет: просим подождать и даём связь с рекрутером;
- * error — после фраз загрузка сорвалась: объясняем и предлагаем повторить.
+ * Figma 940-32783 «Загрузка страницы с пдф»:
+ * normal — фразы и сразу документ (940-35154);
+ * slow — фразы идут дальше, снизу подсказка проверить сеть (940-32784);
+ * error — загрузка сорвалась, можно повторить (940-37523);
+ * failed — повторы не помогли, остаётся только рекрутер (940-39893).
  */
-export type PdfLoadingMode = "normal" | "slow" | "error";
-type Phase = "phrases" | "slow" | "done" | "error";
+export type PdfLoadingMode = "normal" | "slow" | "error" | "failed";
+type Phase = "phrases" | "slow" | "done" | "error" | "failed";
 
 function phaseAt(step: number, mode: PdfLoadingMode): Phase {
   if (step < PHRASES.length) return "phrases";
-  if (mode === "error") return "error";
-  if (mode === "slow" && step === PHRASES.length) return "slow";
+  if (mode === "error" || mode === "failed") return mode;
+  if (mode === "slow" && step < PHRASES.length + SLOW_STEPS) return "slow";
   return "done";
 }
 
 function titleAt(step: number, mode: PdfLoadingMode): string {
   switch (phaseAt(step, mode)) {
     case "phrases":
-      return PHRASES[step];
     case "slow":
-      return "Чуть дольше обычного, но мы на связи";
+      return PHRASES[step % PHRASES.length];
     case "error":
       return "Не получилось загрузить оффер";
+    case "failed":
+      return "Не получилось загрузить страницу";
     case "done":
       return "Готово, открываем";
   }
@@ -58,8 +63,9 @@ function titleAt(step: number, mode: PdfLoadingMode): string {
 
 const SR_TEXT: Record<Phase, string> = {
   phrases: "Загружаем оффер, это займёт несколько секунд",
-  slow: "Загрузка идёт дольше обычного. Можно подождать или написать рекрутеру",
+  slow: "Загружаем оффер, это займёт несколько секунд",
   error: "Не получилось загрузить оффер. Можно попробовать ещё раз или написать рекрутеру",
+  failed: "Не получилось загрузить страницу. Попробуй зайти позднее или напиши рекрутеру",
   done: "Оффер загружен",
 };
 
@@ -81,17 +87,24 @@ function Phrase({ text, leaving }: { text: string; leaving?: boolean }) {
   );
 }
 
-function RecruiterLink() {
+function RecruiterButton() {
   return (
-    <Link
-      href={`https://t.me/${recruiter.telegram.replace(/^@/, "")}`}
-      target="_blank"
-      rel="noreferrer"
+    <Button
+      variant="secondary"
+      tone="neutral"
       size="medium"
-      color="black"
+      className="no-underline"
+      nativeButton={false}
+      render={
+        <a
+          href={`https://t.me/${recruiter.telegram.replace(/^@/, "")}`}
+          target="_blank"
+          rel="noreferrer"
+        />
+      }
     >
       Написать рекрутеру
-    </Link>
+    </Button>
   );
 }
 
@@ -111,20 +124,22 @@ export function PdfLoading({
 }) {
   const start = mode === "normal" ? 0 : TAIL_START;
   const [step, setStep] = React.useState(start);
+  const [hintClosed, setHintClosed] = React.useState(false);
   const phase = phaseAt(step, mode);
+  const failed = phase === "error" || phase === "failed";
 
   React.useEffect(() => {
-    if (phase === "error") return;
+    if (failed) return;
     const id = window.setTimeout(
       () => (phase === "done" ? onDone() : setStep((s) => s + 1)),
-      phase === "done" ? DONE_MS : phase === "slow" ? SLOW_MS : PHRASE_MS,
+      phase === "done" ? DONE_MS : PHRASE_MS,
     );
     return () => window.clearTimeout(id);
-  }, [step, phase, onDone]);
+  }, [step, phase, failed, onDone]);
 
   return (
     <div
-      className={`offer-loading offer-loading--${phase} grid justify-items-center gap-spacing-xxxl text-center`}
+      className={`offer-loading offer-loading--${phase} grid justify-items-center gap-spacing-exxxs text-center`}
       style={
         {
           "--offer-loading-ms": `${PHRASES.length * PHRASE_MS}ms`,
@@ -133,49 +148,64 @@ export function PdfLoading({
       }
     >
       {/* Скринридеру — одно спокойное сообщение на состояние, а не десять сменяющихся фраз. */}
-      <span className="offer-loading__sr" role={phase === "error" ? "alert" : "status"}>
+      <span className="offer-loading__sr" role={failed ? "alert" : "status"}>
         {SR_TEXT[phase]}
       </span>
 
-      <div className="grid justify-items-center gap-spacing-xl">
-        <Mascot mood={phase === "done" ? "happy" : phase === "error" ? "sad" : "watching"} />
-        <div className="offer-loading__bar" aria-hidden="true">
-          <span className="offer-loading__progress" />
-        </div>
-      </div>
+      <Mascot mood={phase === "done" ? "happy" : failed ? "sad" : "watching"} />
 
-      <div className="grid justify-items-center gap-spacing-lg">
-        <Typography.Title.OneM as="div" className="offer-loading__stage" aria-hidden="true">
-          {step > start ? (
-            <Phrase key={`out-${step}`} text={titleAt(step - 1, mode)} leaving />
-          ) : null}
-          <Phrase key={`in-${step}`} text={titleAt(step, mode)} />
-        </Typography.Title.OneM>
-        {phase === "slow" ? (
-          <div key="slow" className="offer-loading__note grid justify-items-center gap-spacing-lg">
-            <Typography.Body.ThreeR color="tertiary">
-              Документ вот-вот откроется. Если ждать неудобно — рекрутер пришлёт его сам
-            </Typography.Body.ThreeR>
-            <RecruiterLink />
+      <div className="grid justify-items-center gap-spacing-xxxl">
+        {failed ? null : (
+          <div className="offer-loading__bar" aria-hidden="true">
+            <span className="offer-loading__progress" />
           </div>
-        ) : phase === "error" ? (
-          <div key="error" className="offer-loading__note grid justify-items-center gap-spacing-xxl">
-            <Typography.Body.ThreeR color="tertiary">
-              Такое бывает. Условия оффера сохранены и не изменятся — попробуй открыть его ещё раз
-            </Typography.Body.ThreeR>
-            <div className="grid justify-items-center gap-spacing-xl">
-              <Button tone="neutral" size="large" onClick={onRetry}>
+        )}
+        <div className="grid justify-items-center gap-spacing-lg">
+          <Typography.Heading.OneM as="div" className="offer-loading__stage" aria-hidden="true">
+            {step > start ? (
+              <Phrase key={`out-${step}`} text={titleAt(step - 1, mode)} leaving />
+            ) : null}
+            <Phrase key={`in-${step}`} text={titleAt(step, mode)} />
+          </Typography.Heading.OneM>
+          {phase === "error" ? (
+            <Typography.Body.TwoR key="error" color="secondary" className="offer-loading__note">
+              Такое бывает. Условия оффера сохранены и{"\u00a0"}не{"\u00a0"}изменятся{"\u00a0"}— попробуй открыть его ещё раз
+            </Typography.Body.TwoR>
+          ) : phase === "failed" ? (
+            <Typography.Body.TwoR key="failed" color="secondary" className="offer-loading__note">
+              Такое бывает. Условия оффера сохранены и не{"\u00a0"}изменятся{"\u00a0"}— попробуй зайти позднее или
+              напиши рекрутеру
+            </Typography.Body.TwoR>
+          ) : (
+            <Typography.Body.TwoR color="secondary" aria-hidden="true">
+              Обычно это занимает несколько секунд
+            </Typography.Body.TwoR>
+          )}
+        </div>
+        {failed ? (
+          <div className="offer-loading__actions flex flex-wrap justify-center gap-spacing-lg">
+            <RecruiterButton />
+            {phase === "error" ? (
+              <Button tone="neutral" size="medium" onClick={onRetry}>
                 Попробовать ещё раз
               </Button>
-              <RecruiterLink />
-            </div>
+            ) : null}
           </div>
-        ) : (
-          <Typography.Body.ThreeR color="tertiary" aria-hidden="true">
-            Обычно это занимает несколько секунд
-          </Typography.Body.ThreeR>
-        )}
+        ) : null}
       </div>
+
+      {phase === "slow" && !hintClosed ? (
+        <Alert
+          className="offer-loading__hint text-left"
+          status="neutral"
+          icon={<FlashLine24Icon aria-hidden="true" />}
+          closeLabel="Закрыть подсказку"
+          onClose={() => setHintClosed(true)}
+        >
+          <AlertTitle>Проверь подключение к сети</AlertTitle>
+          <AlertDescription>Кажется, страница грузится дольше обычного</AlertDescription>
+        </Alert>
+      ) : null}
     </div>
   );
 }

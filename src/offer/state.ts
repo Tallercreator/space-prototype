@@ -17,6 +17,7 @@ export type Scenario =
   | "pdf-loading" // сценарий Б: PDF ещё грузится — лоадер со сменой фраз, затем pdf
   | "pdf-slow" // сценарий Б: загрузка затянулась — просим подождать, затем pdf
   | "pdf-error" // сценарий Б: PDF не загрузился — объяснение и повтор
+  | "pdf-failed" // сценарий Б: повторы не помогли — остаётся написать рекрутеру
   | "pdf"; // сценарий Б: PDF-оффер на всю высоту
 
 export type View = "offer" | "accepted" | "parking";
@@ -43,6 +44,7 @@ export const SCENARIOS: Array<{
   { id: "pdf-loading", label: "PDF — загрузка", group: "Б" },
   { id: "pdf-slow", label: "PDF — долгая загрузка", group: "Б" },
   { id: "pdf-error", label: "PDF — ошибка", group: "Б" },
+  { id: "pdf-failed", label: "PDF — не помог повтор", group: "Б" },
   { id: "pdf", label: "Оффер как PDF", group: "Б" },
 ];
 
